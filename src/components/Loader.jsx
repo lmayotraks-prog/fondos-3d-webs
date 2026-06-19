@@ -1,44 +1,76 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useProgress } from '@react-three/drei'
 import gsap from 'gsap'
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Loader — usa useProgress de @react-three/drei para leer el progreso REAL
+// de carga de assets Three.js (geometrías, entornos, texturas) en vez de
+// un contador animado simulado. Esto garantiza que el loader termina exactamente
+// cuando la escena 3D ya tiene todo cargado y está lista para mostrarse.
+// ─────────────────────────────────────────────────────────────────────────────
 export default function Loader({ onComplete }) {
-  const overlayRef = useRef()
-  const barRef = useRef()
-  const percentRef = useRef()
-  const logoRef = useRef()
-  const [percent, setPercent] = useState(0)
+  const { progress, active } = useProgress()
+  const overlayRef   = useRef()
+  const barRef       = useRef()
+  const percentRef   = useRef()
+  const logoRef      = useRef()
+  const hasExited    = useRef(false)
 
+  // Actualizar la barra y el número cada vez que cambia el progreso real
   useEffect(() => {
-    // Simular carga progresiva con easing
-    const tl = gsap.timeline()
+    if (barRef.current) {
+      barRef.current.style.width = `${progress}%`
+    }
+    if (percentRef.current) {
+      percentRef.current.textContent = `${Math.round(progress)}%`
+    }
+  }, [progress])
 
-    // Animar número contador
-    const counter = { val: 0 }
-    tl.to(counter, {
-      val: 100,
-      duration: 2.4,
-      ease: 'power2.inOut',
-      onUpdate: () => {
-        const v = Math.round(counter.val)
-        setPercent(v)
-        if (barRef.current) barRef.current.style.width = v + '%'
-      },
+  // Entrada del logo con GSAP
+  useEffect(() => {
+    if (!logoRef.current) return
+    gsap.from(logoRef.current, {
+      opacity: 0,
+      y: 30,
+      duration: 0.8,
+      ease: 'power3.out',
+      delay: 0.2,
     })
+  }, [])
 
-    // Logo entra
-    tl.from(logoRef.current, { opacity: 0, y: 30, duration: 0.6, ease: 'power3.out' }, 0)
+  // Cuando la carga termina (active=false, progress=100), ejecutar la salida
+  useEffect(() => {
+    if (!active && progress >= 99 && !hasExited.current) {
+      hasExited.current = true
 
-    // Cuando llega al 100%, la pantalla se abre como un iris
-    tl.to(overlayRef.current, {
-      scaleY: 0,
-      transformOrigin: 'top center',
-      duration: 1,
-      ease: 'power4.inOut',
-      delay: 0.3,
-      onComplete,
-    })
+      // Pequeña pausa para que el usuario vea el 100% antes de la transición
+      gsap.to(overlayRef.current, {
+        scaleY: 0,
+        transformOrigin: 'top center',
+        duration: 1.1,
+        ease: 'power4.inOut',
+        delay: 0.5,
+        onComplete,
+      })
+    }
+  }, [active, progress, onComplete])
 
-    return () => tl.kill()
+  // Fallback: si después de 4s la carga no terminó (entorno sin assets pesados),
+  // cerramos el loader de todas formas para no bloquear al usuario.
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      if (!hasExited.current) {
+        hasExited.current = true
+        gsap.to(overlayRef.current, {
+          scaleY: 0,
+          transformOrigin: 'top center',
+          duration: 1.1,
+          ease: 'power4.inOut',
+          onComplete,
+        })
+      }
+    }, 4000)
+    return () => clearTimeout(timeout)
   }, [onComplete])
 
   return (
@@ -53,7 +85,7 @@ export default function Loader({ onComplete }) {
           <div ref={barRef} className="loader-bar-fill" />
         </div>
 
-        <span ref={percentRef} className="loader-percent">{percent}%</span>
+        <span ref={percentRef} className="loader-percent">0%</span>
       </div>
 
       {/* Líneas decorativas de esquina */}
